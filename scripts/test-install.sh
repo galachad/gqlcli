@@ -70,6 +70,8 @@ project_parent() {
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gqlcli-install-test.XXXXXX")
 export HOME="$WORK/home"
+# Harness paths derive from HOME; a CI-provided XDG_CONFIG_HOME would point elsewhere.
+unset XDG_CONFIG_HOME
 mkdir -p "$HOME"
 # Isolate from the real user's tools so auto-detect tests are predictable
 # when we want them to be. Default PATH keeps system commands (sh, mkdir).
