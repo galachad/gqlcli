@@ -1,0 +1,41 @@
+[package]
+name = "gqlcli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Explore GraphQL endpoints from the command line: schema slicing, minified SDL, type graph, paths, validation, and Voyager-style HTML visualization. Built for agents."
+license = "MIT"
+repository = "https://github.com/galachad/gqlcli"
+homepage = "https://github.com/galachad/gqlcli"
+readme = "README.md"
+keywords = ["graphql", "cli", "schema", "introspection", "llm"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+anyhow = "1"
+apollo-compiler = "=1.33.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+getrandom = "0.4.3"
+jaq-core = "3.1"
+jaq-json = { version = "2.0", features = ["serde"] }
+jaq-std = "3.0"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rpassword = "7"
+shell-words = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "macros", "io-util", "time", "net", "sync"] }
+toml = "0.8"
+toon-format = { version = "0.7", default-features = false }
+url = "2"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+
+[dev-dependencies]
+serde_json_bytes = "0.2"

@@ -1,0 +1,234 @@
+# Build prebuilt gqlcli archives for each supported target and attach them
+# to a GitHub Release. reqwest is rustls-only (no OpenSSL), so musl builds
+# can be fully static.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - name: Resolve version
+        id: v
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          case "$TAG" in
+            v*) ;;
+            *) echo "tag must look like v0.1.0, got: $TAG" >&2; exit 1 ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: meta
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-2022
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.sha }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install musl toolchain
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Check musl binary is static
+        if: endsWith(matrix.target, '-musl')
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/gqlcli"
+          file "$bin"
+          # glibc ldd on a static-pie musl binary may exit 0 and print "statically linked".
+          out=$(ldd "$bin" 2>&1 || true)
+          echo "$out"
+          if echo "$out" | grep -Eq 'statically linked|not a dynamic executable'; then
+            echo "static: ok"
+          else
+            echo "error: expected a static musl binary, but ldd reported:" >&2
+            echo "$out" >&2
+            exit 1
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          target="${{ matrix.target }}"
+          case "$target" in
+            *windows*) bin="target/${target}/release/gqlcli.exe" ;;
+            *)         bin="target/${target}/release/gqlcli" ;;
+          esac
+          scripts/package-release.sh "${{ needs.meta.outputs.version }}" "$target" "$bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gqlcli-${{ needs.meta.outputs.version }}-${{ matrix.target }}
+          path: |
+            gqlcli-*.tar.gz
+            gqlcli-*.zip
+            gqlcli-*.sha256
+          if-no-files-found: error
+
+  macos:
+    needs: meta
+    name: apple-darwin (plus universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.sha }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Build both Apple architectures
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package per-arch and universal archives
+        run: |
+          VERSION="${{ needs.meta.outputs.version }}"
+          scripts/package-release.sh "$VERSION" aarch64-apple-darwin \
+            target/aarch64-apple-darwin/release/gqlcli
+          scripts/package-release.sh "$VERSION" x86_64-apple-darwin \
+            target/x86_64-apple-darwin/release/gqlcli
+          lipo -create -output gqlcli-universal \
+            target/aarch64-apple-darwin/release/gqlcli \
+            target/x86_64-apple-darwin/release/gqlcli
+          file gqlcli-universal
+          lipo -info gqlcli-universal
+          scripts/package-release.sh "$VERSION" universal-apple-darwin gqlcli-universal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gqlcli-${{ needs.meta.outputs.version }}-apple-darwin
+          path: |
+            gqlcli-*.tar.gz
+            gqlcli-*.sha256
+          if-no-files-found: error
+
+  release:
+    needs: [meta, build, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combined SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          ls -l
+          # Recreate a sorted combined list from the archives themselves.
+          rm -f SHA256SUMS
+          for f in $(ls gqlcli-*.tar.gz gqlcli-*.zip 2>/dev/null | sort); do
+            sha256sum "$f" >> SHA256SUMS
+          done
+          echo "SHA256SUMS:"
+          cat SHA256SUMS
+          # Cross-check the per-archive sidecar files.
+          for s in *.sha256; do
+            sha256sum -c "$s"
+          done
+
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/write-release-notes.py \
+            "${{ needs.meta.outputs.tag }}" \
+            "${{ needs.meta.outputs.version }}" \
+            "${{ github.repository }}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(dist/gqlcli-*.tar.gz dist/gqlcli-*.zip dist/gqlcli-*.sha256 dist/SHA256SUMS)
+          if [ "${#assets[@]}" -lt 3 ]; then
+            echo "expected packaged assets in dist/, found:" >&2
+            ls -l dist >&2
+            exit 1
+          fi
+          title="gqlcli ${VERSION}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating notes and assets."
+            gh release edit "$TAG" --repo "${{ github.repository }}" \
+              --title "$title" --notes-file RELEASE_NOTES.md
+            gh release upload "$TAG" "${assets[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "${{ github.repository }}" \
+              --title "$title" \
+              --notes-file RELEASE_NOTES.md \
+              --verify-tag
+          fi

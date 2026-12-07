@@ -1,0 +1,140 @@
+"""
+A GitHub-like schema snippet (hand-written, trimmed) used for path-finding tests.
+"""
+scalar URI
+scalar DateTime
+
+interface Node {
+  id: ID!
+}
+
+interface Actor {
+  login: String!
+  avatarUrl(size: Int): URI!
+}
+
+interface RepositoryOwner {
+  id: ID!
+  login: String!
+  repositories(first: Int, after: String, privacy: RepositoryPrivacy): RepositoryConnection!
+}
+
+enum RepositoryPrivacy {
+  PUBLIC
+  PRIVATE
+}
+
+enum IssueState {
+  OPEN
+  CLOSED
+}
+
+enum PullRequestState {
+  OPEN
+  CLOSED
+  MERGED
+}
+
+type Query {
+  viewer: User!
+  user(login: String!): User
+  organization(login: String!): Organization
+  repository(owner: String!, name: String!): Repository
+  node(id: ID!): Node
+  search(query: String!, type: SearchType!, first: Int): SearchResultItemConnection!
+}
+
+enum SearchType {
+  ISSUE
+  REPOSITORY
+  USER
+}
+
+type User implements Node & Actor & RepositoryOwner {
+  id: ID!
+  login: String!
+  name: String
+  avatarUrl(size: Int): URI!
+  repositories(first: Int, after: String, privacy: RepositoryPrivacy): RepositoryConnection!
+  organizations(first: Int): OrganizationConnection!
+  pullRequests(first: Int, states: [PullRequestState!]): PullRequestConnection!
+}
+
+type Organization implements Node & Actor & RepositoryOwner {
+  id: ID!
+  login: String!
+  avatarUrl(size: Int): URI!
+  repositories(first: Int, after: String, privacy: RepositoryPrivacy): RepositoryConnection!
+  membersWithRole(first: Int): UserConnection!
+}
+
+type Repository implements Node {
+  id: ID!
+  name: String!
+  nameWithOwner: String!
+  owner: RepositoryOwner!
+  stargazerCount: Int!
+  issues(first: Int, states: [IssueState!]): IssueConnection!
+  pullRequests(first: Int, states: [PullRequestState!]): PullRequestConnection!
+  defaultBranchRef: Ref
+}
+
+type Ref {
+  name: String!
+  target: Commit
+}
+
+type Commit implements Node {
+  id: ID!
+  oid: String!
+  message: String!
+  author: GitActor
+  committedDate: DateTime!
+}
+
+type GitActor {
+  name: String
+  email: String
+  user: User
+}
+
+type Issue implements Node {
+  id: ID!
+  number: Int!
+  title: String!
+  state: IssueState!
+  author: Actor
+  repository: Repository!
+  comments(first: Int): IssueCommentConnection!
+}
+
+type IssueComment implements Node {
+  id: ID!
+  body: String!
+  author: Actor
+}
+
+type PullRequest implements Node {
+  id: ID!
+  number: Int!
+  title: String!
+  state: PullRequestState!
+  author: Actor
+  repository: Repository!
+  mergeCommit: Commit
+}
+
+union SearchResultItem = Issue | PullRequest | Repository | User | Organization
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type RepositoryConnection { nodes: [Repository], pageInfo: PageInfo!, totalCount: Int! }
+type OrganizationConnection { nodes: [Organization], pageInfo: PageInfo!, totalCount: Int! }
+type UserConnection { nodes: [User], pageInfo: PageInfo!, totalCount: Int! }
+type IssueConnection { nodes: [Issue], pageInfo: PageInfo!, totalCount: Int! }
+type IssueCommentConnection { nodes: [IssueComment], pageInfo: PageInfo!, totalCount: Int! }
+type PullRequestConnection { nodes: [PullRequest], pageInfo: PageInfo!, totalCount: Int! }
+type SearchResultItemConnection { nodes: [SearchResultItem], issueCount: Int!, pageInfo: PageInfo! }

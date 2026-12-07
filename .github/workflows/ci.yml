@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Pinned to the minimum supported toolchain so lint results are reproducible.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Build (release, MSRV)
+        run: cargo build --release --locked
+      - name: install.sh
+        run: sh scripts/test-install.sh
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --all-targets --examples
+      - name: Test
+        run: cargo test --locked
+
+  # The release ships Windows binaries: build them, run the unit and CLI end-to-end tests,
+  # and smoke-test stored credentials on a real Windows host.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --all-targets --examples
+      - name: Unit and CLI end-to-end tests
+        shell: bash # config tests run `$(...)` through sh (Git Bash)
+        run: cargo test --locked --bin gqlcli --test cli
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GQLCLI_CREDENTIALS="$RUNNER_TEMP/creds.toml" GQLCLI_CONFIG="$RUNNER_TEMP/endpoints.toml" GQLCLI_CACHE_DIR="$RUNNER_TEMP/cache"
+          B=target/debug/gqlcli.exe
+          F=tests/fixtures/ecommerce.graphql
+          printf '[endpoints.x]\nschema = "%s"\n' "$(cygpath -m "$PWD/$F")" > "$GQLCLI_CONFIG"
+          "$B" -e x schema stats
+          "$B" -e x graph path Query Price | grep -q "Product.price"
+          "$B" -e x viz -O "$RUNNER_TEMP/v.html"
+          test -s "$RUNNER_TEMP/v.html"
+          export DEMO_TOKEN=win-secret-123
+          "$B" -e x creds set-bearer --from-env DEMO_TOKEN
+          if "$B" -e x creds set-bearer --from-env DEMO_TOKEN; then echo "overwrite must need --force"; exit 1; fi
+          "$B" -e x creds set-bearer --from-env DEMO_TOKEN --force
+          out=$("$B" creds list 2>&1)
+          echo "$out"
+          if echo "$out" | grep -q win-secret; then echo "value leaked"; exit 1; fi
+          "$B" -e x creds rm

@@ -1,0 +1,10 @@
+type Query {
+  user(id: ID!): User
+  ghost: Missing
+}
+
+type User {
+  id: ID!
+  name: String
+  name: String
+}

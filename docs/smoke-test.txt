@@ -1,0 +1,109 @@
+# gqlcli smoke test against https://countries.trevorblades.com/
+# 2026-12-07T04:24Z, gqlcli 0.1.0
+
+$ gqlcli --url https://countries.trevorblades.com/ schema fetch
+https://countries.trevorblades.com/: 10 types (from introspection), 1351 bytes of SDL
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ schema stats
+https://countries.trevorblades.com/: 10 types, 46 fields
+  roots: query=Query
+  kinds: OBJECT=6, INPUT_OBJECT=4
+  size: SDL 1351 B, minified 1003 B, minified without descriptions 1003 B
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ schema show --minify
+# T=type,I=input,E=enum,U=union,F=interface,S=scalar,R=roots;s=String,i=Int,f=Float,b=Boolean,d=ID;!=non-null,[]=list,<>=implements,=x default,@D=deprecated,"..."=description
+R:query=Query
+T:Continent:code:d!,countries:[Country!]!,name:s!
+I:ContinentFilterInput:code:StringQueryOperatorInput
+T:Country:awsRegion:s!,capital:s,code:d!,continent:Continent!,currencies:[s!]!,currency:s,emoji:s!,emojiU:s!,languages:[Language!]!,name(lang:s):s!,native:s!,phone:s!,phones:[s!]!,states:[State!]!,subdivisions:[Subdivision!]!
+I:CountryFilterInput:code:StringQueryOperatorInput,continent:StringQueryOperatorInput,currency:StringQueryOperatorInput,name:StringQueryOperatorInput
+T:Language:code:d!,countries:[Country!]!,name:s!,native:s!,rtl:b!
+I:LanguageFilterInput:code:StringQueryOperatorInput
+T:Query:continent(code:d!):Continent,continents(filter:ContinentFilterInput={}):[Continent!]!,countries(filter:CountryFilterInput={}):[Country!]!,country(code:d!):Country,language(code:d!):Language,languages(filter:LanguageFilterInput={}):[Language!]!
+T:State:code:s,country:Country!,name:s!
+I:StringQueryOperatorInput:eq:s,in:[s!],ne:s,nin:[s!],regex:s
+T:Subdivision:code:d!,emoji:s,name:s!
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ search language --limit 3
+Language (OBJECT) score=100  [language=name:exact]
+  via Query.language -> Language
+LanguageFilterInput (INPUT_OBJECT) score=60  [language=name:prefix]
+Query (OBJECT) score=30  [language=field:language]
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ graph path Query Language
+Query.language -> Language  (1 hops)
+  query($code: ID!) { language(code: $code) { __typename } }
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ graph check country.continent.countries.languages.name
+Query.country: Country  (requires code: ID!)
+Country.continent: Continent!
+Continent.countries: [Country!]!
+Country.languages: [Language!]!
+Language.name: String!
+valid -> String!
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ validate \{\ country\(code:\ \"CH\"\)\ \{\ name\ capitol\ \}\ \}
+invalid
+  1:30: type `Country` does not have a field `capitol`
+  query (anonymous) -> country (depth 2)
+(exit 1)
+
+$ gqlcli --url https://countries.trevorblades.com/ query query\(\$c:\ ID\!\)\ \{\ country\(code:\ \$c\)\ \{\ name\ capital\ currency\ languages\ \{\ name\ \}\ continent\ \{\ name\ \}\ \}\ \} --var c=CH --data-only --json
+{
+  "country": {
+    "capital": "Bern",
+    "currency": "CHE,CHF,CHW",
+    "languages": [
+      {
+        "name": "German"
+      },
+      {
+        "name": "French"
+      },
+      {
+        "name": "Italian"
+      }
+    ],
+    "continent": {
+      "name": "Europe"
+    },
+    "name": "Switzerland"
+  }
+}
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ query \{\ countries\(filter:\ \{\ continent:\ \{\ eq:\ \"EU\"\ \}\ \}\)\ \{\ code\ \}\ \} --json --jq .data.countries\ \|\ length
+53
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ types -o toon --kind object
+[6]{name,kind,size}:
+  Continent,OBJECT,3
+  Country,OBJECT,15
+  Language,OBJECT,5
+  Query,OBJECT,6
+  State,OBJECT,3
+  Subdivision,OBJECT,3
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ doctor
+[warn] config             /tmp/tmp.T63cmkmLxF/xdg/gqlcli/endpoints.toml not found
+       hint: create it to name endpoints (see README); --url and --schema-file work without it
+[ok  ] credentials        /tmp/tmp.T63cmkmLxF/xdg/gqlcli/credentials.toml (not created yet)
+[ok  ] endpoint           https://countries.trevorblades.com/ (profile default) -> https://countries.trevorblades.com/
+[ok  ] connection         129 ms, root type Query
+[ok  ] cache              10 types cached 1s ago (ttl 86400s)
+[ok  ] schema             10 types from introspection
+[ok  ] schema validation  valid
+(exit 0)
+
+$ gqlcli --url https://countries.trevorblades.com/ viz -O /tmp/tmp.T63cmkmLxF/countries.html
+wrote /tmp/tmp.T63cmkmLxF/countries.html (10 types, 31017 bytes); open it in a browser
+(exit 0)
+

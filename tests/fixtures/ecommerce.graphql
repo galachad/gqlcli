@@ -1,0 +1,180 @@
+"""
+A small e-commerce API used by gqlcli tests and examples.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+scalar DateTime @specifiedBy(url: "https://www.rfc-editor.org/rfc/rfc3339")
+
+"Money amount in minor units."
+scalar Money
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  DELIVERED
+  CANCELLED @deprecated(reason: "Use REFUNDED")
+  REFUNDED
+}
+
+enum Currency {
+  USD
+  EUR
+  CHF
+  PLN
+}
+
+"Anything with a global id."
+interface Node {
+  id: ID!
+}
+
+interface Timestamped {
+  createdAt: DateTime!
+}
+
+type Query {
+  "Fetch any node by id."
+  node(id: ID!): Node
+  "Look up a customer."
+  customer(id: ID!): Customer
+  "Look up a product by id or SKU."
+  product(id: ID, sku: String): Product
+  "Paginated product catalog."
+  products(first: Int = 10, after: String, filter: ProductFilter): ProductConnection!
+  categories: [Category!]!
+  order(id: ID!): Order
+  "Full-text search across products, customers and categories."
+  search(text: String!, limit: Int = 5): [SearchResult!]!
+}
+
+type Mutation {
+  addToCart(input: AddToCartInput!): Cart!
+  placeOrder(cartId: ID!): Order!
+  cancelOrder(id: ID!, reason: String): Order
+}
+
+input ProductFilter {
+  categoryId: ID
+  minPrice: Money
+  maxPrice: Money
+  inStock: Boolean = true
+}
+
+input AddToCartInput {
+  cartId: ID
+  productId: ID!
+  quantity: Int! = 1
+}
+
+type Customer implements Node & Timestamped {
+  id: ID!
+  createdAt: DateTime!
+  email: String!
+  name: String
+  orders(first: Int = 10, after: String, status: OrderStatus): OrderConnection!
+  cart: Cart
+  addresses: [Address!]!
+}
+
+type Address {
+  street: String!
+  city: String!
+  country: String!
+  zip: String
+}
+
+type Product implements Node {
+  id: ID!
+  sku: String!
+  name: String!
+  description: String
+  price: Price!
+  category: Category
+  reviews(first: Int = 5): [Review!]!
+  stock: Int! @deprecated(reason: "Use inventory")
+  inventory: Inventory
+}
+
+type Price {
+  amount: Money!
+  currency: Currency!
+}
+
+type Inventory {
+  available: Int!
+  warehouse: String
+}
+
+type Category implements Node {
+  id: ID!
+  name: String!
+  parent: Category
+  products(first: Int = 10, after: String): ProductConnection!
+}
+
+type Review implements Node & Timestamped {
+  id: ID!
+  createdAt: DateTime!
+  rating: Int!
+  body: String
+  author: Customer!
+  product: Product!
+}
+
+type Cart implements Node {
+  id: ID!
+  items: [CartItem!]!
+  total: Price!
+}
+
+type CartItem {
+  product: Product!
+  quantity: Int!
+}
+
+type Order implements Node & Timestamped {
+  id: ID!
+  createdAt: DateTime!
+  status: OrderStatus!
+  customer: Customer!
+  lines: [OrderLine!]!
+  total: Price!
+}
+
+type OrderLine {
+  product: Product!
+  quantity: Int!
+  unitPrice: Price!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type ProductConnection {
+  edges: [ProductEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ProductEdge {
+  cursor: String!
+  node: Product!
+}
+
+type OrderConnection {
+  edges: [OrderEdge!]!
+  pageInfo: PageInfo!
+}
+
+type OrderEdge {
+  cursor: String!
+  node: Order!
+}
+
+union SearchResult = Product | Customer | Category
