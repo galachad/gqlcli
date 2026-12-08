@@ -66,6 +66,7 @@ pub async fn run(app: &App, format: OutputFormat, jq: Option<&str>) -> Result<u8
     }
 
     if !app.has_target() {
+        tls_checks(&mut r);
         r.add(
             "endpoint",
             "warn",
@@ -158,6 +159,7 @@ pub async fn run(app: &App, format: OutputFormat, jq: Option<&str>) -> Result<u8
                 }
             }
         }
+        tls_checks(&mut r);
         let t0 = Instant::now();
         let timeout = app.timeout(&target);
         let mut headers = target.headers.clone();
@@ -260,6 +262,12 @@ pub async fn run(app: &App, format: OutputFormat, jq: Option<&str>) -> Result<u8
         }
     }
     finish(r, format, jq)
+}
+
+fn tls_checks(r: &mut Report) {
+    for (level, detail, hint) in crate::tls::doctor_summary() {
+        r.add("tls roots", level, detail, hint);
+    }
 }
 
 fn finish(r: Report, format: OutputFormat, jq: Option<&str>) -> Result<u8> {

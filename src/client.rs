@@ -48,10 +48,7 @@ pub struct Conn {
 }
 
 pub fn http_client(timeout: Duration) -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent(concat!("gqlcli/", env!("CARGO_PKG_VERSION")))
-        .timeout(timeout)
-        .build()?)
+    crate::tls::http_client(timeout)
 }
 
 /// POST `body` to `url` with `headers`. Returns the parsed JSON body (GraphQL responses

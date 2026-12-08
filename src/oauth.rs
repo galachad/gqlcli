@@ -399,10 +399,7 @@ struct Discovery {
 }
 
 fn http_client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent(concat!("gqlcli/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .build()?)
+    crate::tls::http_client(Duration::from_secs(30))
 }
 
 async fn get_json(http: &reqwest::Client, url: &str) -> Result<Value> {

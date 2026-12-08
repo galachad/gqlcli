@@ -787,6 +787,9 @@ pub struct EndpointEntry {
     /// Extra metadata search sources.
     #[serde(default)]
     pub metadata: BTreeMap<String, MetaEntry>,
+    /// Extra CA certificate file(s) (PEM) to trust for this endpoint, e.g. an internal company CA.
+    #[serde(default, deserialize_with = "string_or_list")]
+    pub ca_cert: Vec<String>,
 }
 
 /// An endpoint fully resolved for one profile (headers expanded, sources resolved).
@@ -804,6 +807,8 @@ pub struct Target {
     pub allow_mutations: bool,
     pub timeout: Option<u64>,
     pub metadata: BTreeMap<String, MetaEntry>,
+    /// Extra CA certificate files (from `ca_cert`).
+    pub ca_cert: Vec<PathBuf>,
 }
 
 impl Target {
@@ -871,6 +876,12 @@ impl EndpointEntry {
                 allow_mutations: self.allow_mutations,
                 timeout: self.timeout,
                 metadata: self.metadata.clone(),
+                ca_cert: self
+                    .ca_cert
+                    .iter()
+                    .map(|c| expand_env(c).map(|c| expand_home(&c)))
+                    .collect::<Result<Vec<_>>>()
+                    .context("ca_cert")?,
             },
             sources,
         ))

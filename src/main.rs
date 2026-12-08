@@ -23,6 +23,7 @@ mod oauth;
 mod ops;
 mod shape;
 mod source;
+mod tls;
 mod viz;
 
 use anyhow::{Context, Result, bail};
@@ -75,6 +76,7 @@ pub fn write_or_print(out: Option<&PathBuf>, text: &str) -> Result<()> {
 }
 
 async fn run(cli: Cli) -> Result<u8> {
+    tls::configure_global(&cli.opts.ca_cert);
     let app = App::new(cli.opts)?;
     let (fmt, jq) = app.format()?;
     let jq = jq.as_deref();
@@ -306,6 +308,16 @@ fn main() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("error: {e:#}");
+            let chain = format!("{e:#}").to_lowercase();
+            if !chain.contains("ca certificate")
+                && (chain.contains("unknownissuer")
+                    || chain.contains("invalid peer certificate")
+                    || chain.contains("certificate verify failed"))
+            {
+                eprintln!(
+                    "hint: the server's TLS certificate is not trusted. If it is signed by an internal/corporate CA, pass that CA with --ca-cert FILE (or $GQLCLI_CA_CERT, or `ca_cert = \"FILE\"` for the endpoint), or install it in the OS trust store"
+                );
+            }
             1
         }
     };

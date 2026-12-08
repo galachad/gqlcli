@@ -202,6 +202,38 @@ schema = "./schema.graphql"   # offline exploration from SDL or introspection JS
 Header values can be literals or *sources*: `{ credential, env, format, default, required }`,
 resolved from the credentials store first, then the environment.
 
+## TLS and internal CAs
+
+Every HTTPS client (queries, introspection, metadata sources, OAuth discovery/token/revocation)
+trusts:
+
+1. the bundled Mozilla (webpki) root list,
+2. the OS trust store: on Linux the platform certificate files, honouring `SSL_CERT_FILE` and
+   `SSL_CERT_DIR`; on macOS the keychain; on Windows the certificate store,
+3. extra CA files you name.
+
+If the OS store cannot be loaded, gqlcli warns and keeps the bundled roots.
+
+For an endpoint whose certificate is signed by an internal/corporate CA, add that CA (PEM, a
+bundle with several certificates is fine) in any of these ways:
+
+```sh
+gqlcli --ca-cert /etc/corp/root-ca.pem --url https://gdsr.example.com/graphql schema fetch
+gqlcli --ca-cert ca1.pem --ca-cert ca2.pem ...        # repeatable
+GQLCLI_CA_CERT=/etc/corp/root-ca.pem gqlcli ...       # platform path-list separator for several files
+```
+
+```toml
+[endpoints.internal]
+url = "https://gdsr.example.com/graphql"
+ca_cert = "/etc/corp/root-ca.pem"          # or ["ca1.pem", "ca2.pem"]
+```
+
+All three are combined (nothing overrides another). A missing or invalid CA file is an error that
+names the file. When a TLS handshake fails because the certificate is not trusted, the error ends
+with a hint pointing to `--ca-cert`. `gqlcli doctor` has a `tls roots` line listing the OS store
+count and each extra CA file with its certificate count.
+
 ## Credentials and OAuth
 
 ```sh

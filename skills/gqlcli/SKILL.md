@@ -124,6 +124,19 @@ Never put secrets on the command line. Prefer, in order:
 
 Profiles (`--profile work`) keep separate tokens and stored headers per account.
 
+## TLS / internal CAs
+
+gqlcli trusts the bundled Mozilla roots **and** the OS trust store (Linux also honours `SSL_CERT_FILE` / `SSL_CERT_DIR`; macOS keychain; Windows store). For endpoints signed by an internal/corporate CA:
+
+```sh
+gqlcli --ca-cert /path/corp-ca.pem --url https://internal/graphql schema fetch
+GQLCLI_CA_CERT=/path/corp-ca.pem gqlcli ...
+```
+
+or per endpoint in `endpoints.toml`: `ca_cert = "/path/corp-ca.pem"` (or a list). These are combined.
+An `unknownissuer` / "invalid peer certificate" error means the CA is missing: ask the user for the
+internal CA file. `gqlcli doctor` shows a `tls roots` check.
+
 ## Config (`~/.config/gqlcli/endpoints.toml`)
 
 ```toml

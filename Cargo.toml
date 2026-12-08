@@ -1,6 +1,6 @@
 [package]
 name = "gqlcli"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Explore GraphQL endpoints from the command line: schema slicing, minified SDL, type graph, paths, validation, and Voyager-style HTML visualization. Built for agents."
@@ -21,7 +21,9 @@ jaq-core = "3.1"
 jaq-json = { version = "2.0", features = ["serde"] }
 jaq-std = "3.0"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rustls-native-certs = "0.8"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots", "json"] }
 rpassword = "7"
 shell-words = "1"
 serde = { version = "1", features = ["derive"] }
@@ -39,3 +41,4 @@ codegen-units = 1
 
 [dev-dependencies]
 serde_json_bytes = "0.2"
+rcgen = "0.14"

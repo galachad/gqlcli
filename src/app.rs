@@ -72,6 +72,11 @@ pub struct GlobalOpts {
     /// Do not read or write the schema cache
     #[arg(long, global = true)]
     pub no_cache: bool,
+
+    /// Extra CA certificate file (PEM, may hold several certs) for endpoints signed by an
+    /// internal CA (repeatable; also $GQLCLI_CA_CERT or `ca_cert` in the endpoint config)
+    #[arg(long = "ca-cert", global = true, value_name = "FILE")]
+    pub ca_cert: Vec<PathBuf>,
 }
 
 pub struct App {
@@ -250,6 +255,7 @@ impl App {
             }
         }
         target.headers = config::merge_pairs(target.headers, cli_headers, true);
+        crate::tls::set_endpoint_ca_certs(target.ca_cert.clone());
         Ok((target, sources))
     }
 
